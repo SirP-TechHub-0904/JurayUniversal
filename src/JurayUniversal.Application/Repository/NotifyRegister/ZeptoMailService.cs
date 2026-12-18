@@ -22,79 +22,131 @@ namespace JurayUniversal.Application.Repository.NotifyRegister
             _context = context;
         }
 
-        public async Task<(bool IsSuccess, string ErrorMessage)> SendEmailAsync(string toEmail, string toName, string subject, string htmlBody, string trackingGuid)
+        public Task<(bool IsSuccess, string ErrorMessage)> SendEmailAsync(string toEmail, string toName, string subject, string htmlBody, string trackingGuid)
+        {
+            return SendEmailAsync(toEmail, toName, subject, htmlBody, cc: null, bcc: null, fromEmailOverride: null, trackingGuid: trackingGuid);
+        }
+
+        public async Task<(bool IsSuccess, string ErrorMessage)> SendEmailAsync(
+            string toEmail,
+            string toName,
+            string subject,
+            string htmlBody,
+            string? cc = null,
+            string? bcc = null,
+            string? fromEmailOverride = null,
+            string? trackingGuid = null)
         {
             try
             {
-                var settings = await _context.MisSettings.FirstOrDefaultAsync();
-                if (settings == null || string.IsNullOrWhiteSpace(settings.ZeptoMailApiKey))
+                if (string.IsNullOrWhiteSpace(toEmail))
                 {
-                    return (false, "ZeptoMail API Key is not configured in settings.");
+                    return (false, "Recipient email address is required.");
                 }
 
-                _httpClient.DefaultRequestHeaders.Clear();
-                _httpClient.DefaultRequestHeaders.Add("Accept", "application/json");
-                _httpClient.DefaultRequestHeaders.Add("Authorization", settings.ZeptoMailApiKey);
-
-                var payload = new
+                var settings = await _context.MisSettings.AsNoTracking().FirstOrDefaultAsync();
+                if (settings == null || !settings.EnableZeptoMail || string.IsNullOrWhiteSpace(settings.ZeptoMailApiKey))
                 {
-                    bounce_address = "bounce@bounce.zeptomail.com", // You may want to configure this later
-                    from = new
-                    {
-                        address = !string.IsNullOrEmpty(settings.ZeptoMailSenderEmail) ? settings.ZeptoMailSenderEmail : "noreply@juray.com",
-                        name = !string.IsNullOrEmpty(settings.ZeptoMailSenderName) ? settings.ZeptoMailSenderName : "Juray Universal"
-                    },
-                    to = new[]
+                    return (false, "ZeptoMail is not enabled or API Key is missing in tenant settings.");
+                }
+
+                var superSetting = await _context.SuperSettings.AsNoTracking().FirstOrDefaultAsync();
+                var senderEmail = !string.IsNullOrWhiteSpace(fromEmailOverride)
+                    ? fromEmailOverride.Trim()
+                    : settings.ZeptoMailSenderEmail?.Trim();
+
+                if (string.IsNullOrWhiteSpace(senderEmail))
+                {
+                    return (false, "ZeptoMail Sender Email is not configured in tenant settings.");
+                }
+
+                var senderName = !string.IsNullOrWhiteSpace(settings.ZeptoMailSenderName)
+                    ? settings.ZeptoMailSenderName.Trim()
+                    : (!string.IsNullOrWhiteSpace(superSetting?.CompanyName) ? superSetting.CompanyName.Trim() : "Portal Notification");
+
+                // Ensure Authorization header has the required Zoho-enczapikey prefix
+                var rawKey = settings.ZeptoMailApiKey.Trim();
+                var authHeader = rawKey.StartsWith("Zoho-enczapikey ", StringComparison.OrdinalIgnoreCase)
+                    ? rawKey
+                    : $"Zoho-enczapikey {rawKey}";
+
+                var payload = new Dictionary<string, object>
+                {
+                    ["from"] = new { address = senderEmail, name = senderName },
+                    ["to"] = new[]
                     {
                         new
                         {
                             email_address = new
                             {
-                                address = toEmail,
-                                name = toName
+                                address = toEmail.Trim(),
+                                name = string.IsNullOrWhiteSpace(toName) ? toEmail.Trim() : toName.Trim()
                             }
                         }
                     },
-                    subject = subject,
-                    htmlbody = htmlBody + $"<img src=\"https://yourdomain.com/api/tracking/pixel/{trackingGuid}\" width=\"1\" height=\"1\" />"
+                    ["subject"] = subject ?? string.Empty,
+                    ["htmlbody"] = htmlBody ?? string.Empty
                 };
 
-                var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-                var response = await _httpClient.PostAsync("https://api.zeptomail.com/v1.1/email", content);
+                var ccList = ParseRecipients(cc);
+                if (ccList.Count > 0)
+                {
+                    payload["cc"] = ccList;
+                }
+
+                var bccList = ParseRecipients(bcc);
+                if (bccList.Count > 0)
+                {
+                    payload["bcc"] = bccList;
+                }
+
+                using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.zeptomail.com/v1.1/email");
+                request.Headers.TryAddWithoutValidation("Accept", "application/json");
+                request.Headers.TryAddWithoutValidation("Authorization", authHeader);
+                request.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+
+                using var response = await _httpClient.SendAsync(request);
+                var responseBody = await response.Content.ReadAsStringAsync();
 
                 if (response.IsSuccessStatusCode)
                 {
                     return (true, string.Empty);
                 }
-                else
+
+                string friendlyError = response.StatusCode switch
                 {
-                    string friendlyError;
-                    switch (response.StatusCode)
-                    {
-                        case System.Net.HttpStatusCode.Unauthorized:
-                            friendlyError = "Invalid or expired ZeptoMail API Key. Please verify it in MIS Settings.";
-                            break;
-                        case System.Net.HttpStatusCode.BadRequest:
-                            friendlyError = "The email configuration or sender address is invalid.";
-                            break;
-                        case System.Net.HttpStatusCode.PaymentRequired:
-                            friendlyError = "ZeptoMail account has run out of email credits.";
-                            break;
-                        default:
-                            friendlyError = "The email provider rejected the request. Please check your ZeptoMail configuration.";
-                            break;
-                    }
-                    return (false, friendlyError);
+                    System.Net.HttpStatusCode.Unauthorized => "Invalid or expired ZeptoMail API Key. Please verify it in tenant settings.",
+                    System.Net.HttpStatusCode.BadRequest => $"ZeptoMail rejected the request (check verified domain/sender email): {responseBody}",
+                    System.Net.HttpStatusCode.PaymentRequired => "ZeptoMail account has run out of email credits.",
+                    _ => $"ZeptoMail error ({(int)response.StatusCode}): {responseBody}"
+                };
+
+                return (false, friendlyError);
+            }
+            catch (HttpRequestException ex)
+            {
+                return (false, $"Unable to connect to ZeptoMail servers: {ex.Message}");
+            }
+            catch (Exception ex)
+            {
+                return (false, $"Unexpected error while sending email via ZeptoMail: {ex.Message}");
+            }
+        }
+
+        private static List<object> ParseRecipients(string? csv)
+        {
+            var list = new List<object>();
+            if (string.IsNullOrWhiteSpace(csv)) return list;
+
+            foreach (var part in csv.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var addr = part.Trim();
+                if (!string.IsNullOrWhiteSpace(addr))
+                {
+                    list.Add(new { email_address = new { address = addr, name = addr } });
                 }
             }
-            catch (HttpRequestException)
-            {
-                return (false, "Unable to connect to ZeptoMail servers. Please check your internet connection.");
-            }
-            catch (Exception)
-            {
-                return (false, "An unexpected system error occurred while attempting to send the email.");
-            }
+            return list;
         }
     }
 }
