@@ -370,3 +370,6 @@ FodyWeavers.xsd
 **/.env
 **/.env.*
 !**/.env.example
+
+# Local Cloudflare secret notes
+ignorethisgrongit.txt

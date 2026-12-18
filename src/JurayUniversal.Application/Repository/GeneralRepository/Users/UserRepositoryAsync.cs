@@ -18,6 +18,7 @@ using static Amazon.S3.Util.S3EventNotification;
 using static JurayUniversal.Domain.Enum.Enum;
 using Microsoft.AspNetCore.WebUtilities;
 using JurayUniversal.Application.Dtos;
+using JurayUniversal.Application.Repository.NotifyRegister;
 using JurayUniversal.Application.Repository.Services;
 
 namespace JurayUniversal.Application.Repository.GeneralRepository.Users
@@ -29,13 +30,15 @@ namespace JurayUniversal.Application.Repository.GeneralRepository.Users
         private readonly RoleManager<AppRole> _roleManager;
         private readonly IStorageService _storageService;
         private readonly ISettingsService _settingsService;
-        public UserRepositoryAsync(UserManager<Profile> userManager, RoleManager<AppRole> roleManager, IStorageService storageService, IHttpContextAccessor httpContextAccessor, ISettingsService settingsService)
+        private readonly IEmailSendService _emailSendService;
+        public UserRepositoryAsync(UserManager<Profile> userManager, RoleManager<AppRole> roleManager, IStorageService storageService, IHttpContextAccessor httpContextAccessor, ISettingsService settingsService, IEmailSendService emailSendService)
         {
             _userManager = userManager;
             _roleManager = roleManager;
             _storageService = storageService;
             _httpContextAccessor = httpContextAccessor;
             _settingsService = settingsService;
+            _emailSendService = emailSendService;
         }
 
         public async Task<ResponseDto> AddAsync(UserDto entity, IFormFile? file)
@@ -356,9 +359,21 @@ namespace JurayUniversal.Application.Repository.GeneralRepository.Users
             return null;
         }
 
-        public Task<ResponseDto> SendEmailAsync(string id, EmailType emailType, string message)
+        public async Task<ResponseDto> SendEmailAsync(string id, EmailType emailType, string message)
         {
-            throw new NotImplementedException();
+            var response = new ResponseDto();
+            var user = await _userManager.FindByIdAsync(id) ?? await _userManager.FindByEmailAsync(id);
+            if (user == null || string.IsNullOrWhiteSpace(user.Email))
+            {
+                response.Result = "User or email not found.";
+                return response;
+            }
+
+            string recipientName = string.IsNullOrWhiteSpace(user.FullnameX) ? user.Email : user.FullnameX;
+            string subject = emailType.ToString();
+            bool sent = await _emailSendService.SendEmailWithResult(recipientName, user.Email, "", "", subject, message);
+            response.Result = sent ? "Email sent successfully." : "Failed to send email.";
+            return response;
         }
 
         public async Task UpdateAsync(UserDto entity, IFormFile? file)

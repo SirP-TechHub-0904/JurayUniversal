@@ -1,4 +1,4 @@
-﻿@page
+@page
 @model JurayUniversal.Website.Areas.Content.Pages.WebSetting.DesignSettingsModel
 @{
 }
@@ -81,6 +81,27 @@
 
                                 @if (User.IsInRole("mSuperAdmin"))
                                 {
+                                    <li style="background: #f0fdf4; border-left: 4px solid #16a34a; padding: 14px; margin-bottom: 12px;">
+                                        <h5 style="font-weight: 700; color: #166534; margin-bottom: 12px;">ZeptoMail Configuration (Primary Per-Tenant Email Sender)</h5>
+                                        <div class="form-group form-check mb-3">
+                                            <label class="form-check-label" style="font-weight: 600;">
+                                                <input class="form-check-input" asp-for="MisSetting.EnableZeptoMail" /> Enable ZeptoMail (uses tenant domain sender instead of SMTP)
+                                            </label>
+                                        </div>
+                                        <div class="form-group mb-2">
+                                            <label class="control-label" asp-for="MisSetting.ZeptoMailApiKey">ZeptoMail Send Mail Token (API Key)</label>
+                                            <input asp-for="MisSetting.ZeptoMailApiKey" class="form-control" placeholder="Zoho-enczapikey ..." />
+                                        </div>
+                                        <div class="form-group mb-2">
+                                            <label class="control-label" asp-for="MisSetting.ZeptoMailSenderEmail">Verified Domain Sender Email</label>
+                                            <input asp-for="MisSetting.ZeptoMailSenderEmail" class="form-control" placeholder="e.g. noreply@yourdomain.com" />
+                                        </div>
+                                        <div class="form-group mb-2">
+                                            <label class="control-label" asp-for="MisSetting.ZeptoMailSenderName">Sender Display Name</label>
+                                            <input asp-for="MisSetting.ZeptoMailSenderName" class="form-control" placeholder="e.g. Organization Name" />
+                                        </div>
+                                    </li>
+
                                     <li>
                                         <div class="form-group">
                                             <label asp-for="DataConfig.MailSender" class="control-label"></label>
@@ -265,4 +286,21 @@
         </div>
 
     </form>
+
+    @if (User.IsInRole("mSuperAdmin"))
+    {
+        <div class="card-body" style="padding-top: 0;">
+            <div class="card card-outline card-success">
+                <div class="card-header">
+                    <h5 class="card-title mb-0">Test ZeptoMail Delivery (Save Settings First)</h5>
+                </div>
+                <div class="card-body">
+                    <form method="post" asp-page-handler="TestZeptoMail" class="form-inline" style="display:flex; gap:10px; flex-wrap:wrap;">
+                        <input type="email" asp-for="TestRecipientEmail" class="form-control" placeholder="Enter email to receive test message" style="min-width:280px;" required />
+                        <button type="submit" class="btn btn-success">Send Test Email</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    }
 </div>

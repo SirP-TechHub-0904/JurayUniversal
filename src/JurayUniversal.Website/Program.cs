@@ -94,8 +94,9 @@ namespace JurayUniversal.Website
             builder.Services.AddTransient<ISettingsService, SettingsService>();
             builder.Services.AddTransient<IDomainRepository, DomainRepository>();
             builder.Services.AddTransient<IEmailSendService, EmailSendService>();
+            builder.Services.AddTransient<Microsoft.AspNetCore.Identity.UI.Services.IEmailSender, JurayUniversal.Website.Services.IdentityEmailSenderAdapter>();
             builder.Services.AddTransient<ISmsSendService, SmsSendService>();
-            builder.Services.AddTransient<IZeptoMailService, ZeptoMailService>();
+            builder.Services.AddHttpClient<IZeptoMailService, ZeptoMailService>();
             builder.Services.AddHttpClient<IPaymentService, PixelPayService>();
             builder.Services.AddHttpClient<PaystackService>();
             builder.Services.AddHttpClient<JurayUniversal.Website.Services.IMisSmartAssistService, JurayUniversal.Website.Services.MisSmartAssistService>();
